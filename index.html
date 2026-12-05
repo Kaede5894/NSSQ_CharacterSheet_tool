@@ -644,7 +644,7 @@ function updateEquipmentOptions() {
     const currentMain = mainSelect.value;
     const currentSub = subSelect.value;
 
-    const mainClassInfo = [currentMain] || { weapons: [], armors: [] };
+    const mainClassInfo = classData[currentMain] || { weapons: [], armors: [] };
     const subClassInfo = classData[currentSub] || { weapons: [], armors: [] };
 
     // ========================================
