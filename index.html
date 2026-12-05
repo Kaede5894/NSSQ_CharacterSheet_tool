@@ -1060,7 +1060,7 @@ async function loadCommonSkills() {
     }
 }
 
-// コモンスキルを画面に表示
+// コモンスキルを画面に表示（クラススキルと同等の表示形式）
 function renderCommonSkills() {
     const container = document.getElementById('commonSkills');
     if (!container) return;
@@ -1069,49 +1069,49 @@ function renderCommonSkills() {
 
     commonSkillData.forEach((skill, index) => {
         const skillBox = document.createElement('div');
-        skillBox.style.cssText = `
-            background: #fcfcfc;
-            border: 1px solid #ddd;
-            padding: 10px;
-            margin-bottom: 8px;
-            border-radius: 6px;
-        `;
+        skillBox.className = 'class-skill-item';
 
-        skillBox.innerHTML = `
-            <div style="display: grid; grid-template-columns: 2fr 1fr 100px; gap: 8px; align-items: end;">
-                <div>
-                    <label style="margin-top:0;">スキル名</label>
-                    <input type="text" value="${skill.name || ''}" readonly>
-                </div>
+        const header = document.createElement('div');
+        header.className = 'class-skill-header';
 
-                <div>
-                    <label style="margin-top:0;">対象</label>
-                    <input type="text" value="${skill.target || ''}" readonly>
-                </div>
+        const nameDiv = document.createElement('div');
+        nameDiv.className = 'class-skill-name';
+        nameDiv.textContent = skill.name || '';
 
-                <div>
-                    <label style="margin-top:0;">レベル</label>
-                    <input
-                        type="number"
-                        min="0"
-                        max="1"
-                        step="1"
-                        value="0"
-                        class="common-skill-level"
-                        data-skill-index="${index}"
-                        oninput="validateSkillLevel(this); updatePreview()"
-                    >
-                </div>
-            </div>
+        const levelDiv = document.createElement('div');
 
-            <div style="margin-top: 8px;">
-                <label style="margin-top:0;">解説</label>
-                <textarea
-                    readonly
-                    style="height: 45px; resize: vertical;"
-                >${skill.description || ''}</textarea>
-            </div>
-        `;
+        const levelInput = document.createElement('input');
+        levelInput.type = 'number';
+        levelInput.className = 'class-skill-level common-skill-level';
+        levelInput.dataset.skillIndex = String(index);
+        levelInput.min = '0';
+        levelInput.max = '1';
+        levelInput.step = '1';
+        levelInput.value = '0';
+        levelInput.addEventListener('input', () => {
+            validateSkillLevel(levelInput);
+            updatePreview();
+        });
+
+        levelDiv.appendChild(levelInput);
+
+        header.appendChild(nameDiv);
+        header.appendChild(levelDiv);
+
+        skillBox.appendChild(header);
+
+        const meta = document.createElement('div');
+        meta.className = 'class-skill-meta';
+        meta.textContent =
+            `[対象] ${skill.target || '-'}`;
+
+        skillBox.appendChild(meta);
+
+        const description = document.createElement('div');
+        description.className = 'class-skill-description';
+        description.textContent = skill.description || '';
+
+        skillBox.appendChild(description);
 
         container.appendChild(skillBox);
     });
