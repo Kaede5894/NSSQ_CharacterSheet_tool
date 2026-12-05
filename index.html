@@ -392,190 +392,189 @@ async function loadClassSkills(className) {
     }
 }
 
-// メインクラス・サブクラスのうち、取得レベルが高い方を返す
+// スキル名（《》込み）から現在の取得レベルを返す
 function getCurrentSkillLevel(skillName) {
-    const mainLevel =
-        Number(characterSkillLevels[`main:${skillName}`]) || 0;
-    const subLevel =
-        Number(characterSkillLevels[`sub:${skillName}`]) || 0;
-    return Math.max(mainLevel, subLevel);
+    return Number(characterSkillLevels[skillName]) || 0;
 }
+
+// 画面上のクラススキル入力欄から「スキル名 -> 最大レベル」のマップを作る
+function getCurrentSkillLevels() {
+    const levels = {};
+    document.querySelectorAll('.class-skill-level').forEach(input => {
+        const name = input.dataset.skillName;
+        if (!name) return;
+        const value = input.dataset.autoAcquired === 'true'
+            ? 1
+            : (parseInt(input.value, 10) || 0);
+        levels[name] = Math.max(levels[name] || 0, value);
+    });
+    return levels;
+}
+
+// prerequisites（{name,sl} 単体 / {type, conditions}）を levels マップで判定する
+function prerequisitesMetWithLevels(prerequisites, levels) {
+    if (!prerequisites) return true;
+    if (prerequisites.name) {
+        return (Number(levels[prerequisites.name]) || 0) >= (Number(prerequisites.sl) || 0);
+    }
+    const conditions = prerequisites.conditions || [];
+    if (prerequisites.type === "OR") {
+        return conditions.some(c => prerequisitesMetWithLevels(c, levels));
+    }
+    return conditions.every(c => prerequisitesMetWithLevels(c, levels));
+}
+
 
 // 前提スキルの条件を判定する
 function checkSkillPrerequisites(prerequisites) {
-    // 前提条件が設定されていないスキルは取得可能
-    if (!prerequisites) return true;
-    // 個別の前提スキルを判定
-    if (prerequisites.name) {
-        const requiredLevel = Number(prerequisites.sl) || 0;
-        return getCurrentSkillLevel(prerequisites.name)
-            >= requiredLevel;
-    }
-    const conditions = prerequisites.conditions || [];
-    // OR：いずれか1つの条件を満たせばよい
-    if (prerequisites.type === "OR") {
-        return conditions.some(condition =>
-            checkSkillPrerequisites(condition)
-        );
-    }
-    // AND：すべての条件を満たす必要がある
-    // type が省略されている場合も AND として扱う
-    return conditions.every(condition =>
-        checkSkillPrerequisites(condition)
-    );
+    return prerequisitesMetWithLevels(prerequisites, characterSkillLevels);
 }
+
 
 // クラススキルを指定した表示エリアに描画する
-function renderClassSkills(containerId, skills, role) {
+function renderClassSkills(containerId, className, role, mainSkills = []) {
     const container = document.getElementById(containerId);
+    if (!container) return;
+    container.innerHTML = '';
+    if (!className || className === '－') return;
 
-    if (!container) {
-        console.error(`クラススキル表示エリアが見つかりません: ${containerId}`);
-        return;
-    }
+    const renderVersion = skillRenderVersion;
+    const mainSkillNames = new Set(mainSkills.map(skill => skill.name));
 
-    // 表示内容を初期化
-    container.replaceChildren();
-
-    if (!Array.isArray(skills) || skills.length === 0) {
-        const message = document.createElement("p");
-        message.textContent = "表示できるクラススキルがありません。";
-        container.appendChild(message);
-        return;
-    }
-
-    skills.forEach(skill => {
-        const skillCard = document.createElement("div");
-        skillCard.style.cssText = [
-            "margin-bottom: 12px",
-            "padding: 10px",
-            "border: 1px solid #ddd",
-            "border-radius: 6px",
-            "background: #fff"
-        ].join(";");
-
-        // スキル名
-        const title = document.createElement("div");
-        title.textContent = skill.name || "名称未設定";
-        title.style.cssText =
-            "font-weight: bold; margin-bottom: 6px;";
-        skillCard.appendChild(title);
-
-        // スキルの基本情報
-        const metadata = [
-            ["武器", skill.weapon],
-            ["部位", skill.part],
-            ["分類", skill.category],
-            ["タイミング", skill.timing],
-            ["射程", skill.range],
-            ["対象", skill.target],
-            ["コスト", skill.cost]
-        ];
-
-        const metadataText = metadata
-            .filter(([, value]) =>
-                value !== undefined &&
-                value !== null &&
-                value !== ""
-            )
-            .map(([label, value]) => `${label}: ${value}`)
-            .join(" ／ ");
-
-        if (metadataText) {
-            const info = document.createElement("div");
-            info.textContent = metadataText;
-            info.style.cssText =
-                "font-size: 0.85rem; color: #555; margin-bottom: 6px;";
-            skillCard.appendChild(info);
+    loadClassSkills(className).then(skills => {
+        if (renderVersion !== skillRenderVersion) return;
+        container.innerHTML = '';
+        if (!skills || skills.length === 0) {
+            container.textContent = 'クラススキルがありません。';
+            return;
         }
+        skills.forEach(skill => {
+            const maxSl = role === 'main' ? Number(skill.max_sl_main) : Number(skill.max_sl_sub);
+            const isUniqueSkill = String(skill.name || '').startsWith('《★');
+            const duplicatedWithMain = role === 'sub' && mainSkillNames.has(skill.name);
 
-        // スキルレベル入力欄
-        const levelRow = document.createElement("div");
-        levelRow.style.cssText =
-            "display: flex; align-items: center; gap: 8px; margin-bottom: 6px;";
+            const skillBox = document.createElement('div');
+            skillBox.className = 'class-skill-item';
 
-        const levelLabel = document.createElement("label");
-        levelLabel.textContent = "レベル";
-        levelLabel.style.margin = "0";
-        levelRow.appendChild(levelLabel);
+            const header = document.createElement('div');
+            header.className = 'class-skill-header';
+            const nameDiv = document.createElement('div');
+            nameDiv.className = 'class-skill-name';
+            nameDiv.textContent = skill.name || '';
+            const levelDiv = document.createElement('div');
+            const levelInput = document.createElement('input');
+            levelInput.type = 'number';
+            levelInput.className = 'class-skill-level';
+            levelInput.style.width = '80px';
+            levelInput.dataset.skillName = skill.name || '';
+            levelInput.dataset.role = role;
+            levelInput.min = '0';
+            levelInput.step = '1';
+            levelInput.dataset.prerequisites = JSON.stringify(skill.prerequisites || null);
+            levelDiv.appendChild(levelInput);
+            header.appendChild(nameDiv);
+            header.appendChild(levelDiv);
+            skillBox.appendChild(header);
 
-        const levelInput = document.createElement("input");
-        levelInput.type = "number";
-        levelInput.min = "0";
-        levelInput.step = "1";
-        levelInput.style.width = "80px";
+            const meta = document.createElement('div');
+            meta.className = 'class-skill-meta';
+            meta.textContent =
+                `[武器] ${skill.weapon || '-'} ｜ ` +
+                `[部位] ${skill.part || '-'} ｜ ` +
+                `[分類] ${skill.category || '-'} ｜ ` +
+                `[タイミング] ${skill.timing || '-'} ｜ ` +
+                `[射程] ${skill.range || '-'} ｜ ` +
+                `[対象] ${skill.target || '-'} ｜ ` +
+                `[コスト] ${skill.cost || '-'}`;
+            skillBox.appendChild(meta);
 
-        const maxLevelKey =
-            role === "main" ? "max_sl_main" : "max_sl_sub";
+            const description = document.createElement('div');
+            description.className = 'class-skill-description';
+            description.textContent = skill.description || '';
+            skillBox.appendChild(description);
 
-        const configuredMax = Number(skill[maxLevelKey]);
-        const maxLevel = Number.isFinite(configuredMax)
-            ? configuredMax
-            : 0;
+            const status = document.createElement('div');
+            status.className = 'class-skill-status';
+            skillBox.appendChild(status);
 
-        // -1 は固有スキルの特別な設定として扱う。
-        // 自動取得などの特別処理は後の手順で実装する。
-        levelInput.max = String(maxLevel < 0 ? 1 : maxLevel);
-
-        const skillKey = `${role}:${skill.name}`;
-        const savedLevel =
-            Number(characterSkillLevels[skillKey]) || 0;
-
-        const inputMax = maxLevel < 0 ? 1 : maxLevel;
-        levelInput.value = String(
-            Math.min(inputMax, Math.max(0, savedLevel))
-        );
-
-        // 最大レベルが0のスキルは入力不可
-        levelInput.disabled = maxLevel === 0;
-
-        levelInput.setAttribute(
-            "aria-label",
-            `${skill.name || "名称未設定"}の${role === "main" ? "メイン" : "サブ"}クラスレベル`
-        );
-
-        levelInput.addEventListener("input", () => {
-            let level = Number(levelInput.value);
-
-            if (!Number.isFinite(level)) {
-                level = 0;
+            if (role === 'main' && isUniqueSkill && maxSl === -1) {
+                levelInput.value = '1';
+                levelInput.disabled = true;
+                levelInput.dataset.autoAcquired = 'true';
+                status.textContent = '自動取得';
+            } else if (role === 'sub' && isUniqueSkill) {
+                levelInput.value = '0';
+                levelInput.disabled = true;
+                skillBox.classList.add('inactive');
+                status.textContent = '※固有スキルのため、サブクラスでは取得不可';
+            } else if (duplicatedWithMain) {
+                levelInput.value = '0';
+                levelInput.disabled = true;
+                skillBox.classList.add('inactive');
+                status.textContent = '※メインクラスと重複するため取得不可';
+            } else if (!Number.isFinite(maxSl) || maxSl <= 0) {
+                levelInput.value = '0';
+                levelInput.disabled = true;
+                skillBox.classList.add('inactive');
+                status.textContent = '※このスキルはこのクラス枠では取得不可';
+            } else {
+                const savedLevel = Number(characterSkillLevels[skill.name]) || 0;
+                levelInput.max = String(maxSl);
+                levelInput.value = String(Math.min(savedLevel, maxSl));
+                levelInput.addEventListener('input', () => {
+                    let value = parseInt(levelInput.value, 10);
+                    if (isNaN(value)) value = 0;
+                    value = Math.max(0, Math.min(maxSl, value));
+                    levelInput.value = String(value);
+                    characterSkillLevels = getCurrentSkillLevels();
+                    updateClassSkillStates();
+                    updatePreview();
+                });
             }
-
-            level = Math.trunc(level);
-            level = Math.max(0, Math.min(inputMax, level));
-
-            levelInput.value = String(level);
-            characterSkillLevels[skillKey] = level;
+            container.appendChild(skillBox);
         });
-
-        levelRow.appendChild(levelInput);
-        levelRow.appendChild(document.createTextNode(
-            ` / ${maxLevel < 0 ? "固有スキル" : inputMax}`
-        ));
-
-        skillCard.appendChild(levelRow);
-
-        // スキルの解説
-        if (skill.description) {
-            const description = document.createElement("div");
-            description.textContent = skill.description;
-            description.style.cssText =
-                "font-size: 0.9rem; white-space: pre-wrap;";
-            skillCard.appendChild(description);
-        }
-
-        // 前提条件の情報表示
-        if (skill.prerequisites) {
-            const prerequisiteNote = document.createElement("div");
-            prerequisiteNote.textContent = "前提条件あり";
-            prerequisiteNote.style.cssText =
-                "font-size: 0.85rem; color: #666; margin-top: 6px;";
-            skillCard.appendChild(prerequisiteNote);
-        }
-
-        container.appendChild(skillCard);
+        updateClassSkillStates();
     });
 }
+
+// 前提条件によって入力欄を有効/無効にする
+function updateClassSkillStates() {
+    const levels = getCurrentSkillLevels();
+    // 描画直後など入力欄がない場合は保存済みレベルで判定する
+    const effectiveLevels = Object.keys(levels).length > 0 ? levels : characterSkillLevels;
+    document.querySelectorAll('.class-skill-item').forEach(skillBox => {
+        const input = skillBox.querySelector('.class-skill-level');
+        const status = skillBox.querySelector('.class-skill-status');
+        if (!input || !status) return;
+        if (input.dataset.autoAcquired === 'true') {
+            input.disabled = true;
+            skillBox.classList.remove('inactive');
+            status.textContent = '自動取得';
+            return;
+        }
+        if (input.disabled && (
+            status.textContent.includes('固有スキル') ||
+            status.textContent.includes('重複') ||
+            status.textContent.includes('このスキル')
+        )) {
+            return;
+        }
+        let prerequisites = null;
+        try { prerequisites = JSON.parse(input.dataset.prerequisites || 'null'); } catch (e) { prerequisites = null; }
+        const met = prerequisitesMetWithLevels(prerequisites, effectiveLevels);
+        if (!met) {
+            input.value = '0';
+            input.disabled = true;
+            skillBox.classList.add('inactive');
+            status.textContent = '※前提条件を満たしていないため取得不可';
+        } else {
+            input.disabled = false;
+            skillBox.classList.remove('inactive');
+            status.textContent = '';
+        }
+    });
+}
+
 
 // nssq_classes.json と nssq_equipments.json を両方取得するよう拡張
 async function loadClassData() {
@@ -606,7 +605,7 @@ async function loadClassData() {
         });
         initClassSelectors();
         updateEquipmentOptions(); // 装備選択肢の初期化
-        updateSkillSections();
+        await updateSkillSections();
     } catch (error) {
         console.error('データの読み込みエラー:', error);
     }
@@ -793,18 +792,26 @@ function updateSubClassOptions(preferredSub = null) {
     updatePreview();
 }
 
-function onMainClassChange() {
+async function onMainClassChange() {
+    if (document.querySelector('.class-skill-level')) {
+        characterSkillLevels = getCurrentSkillLevels();
+    }
     updateSubClassOptions();
     updateEquipmentOptions();
     updateWeaponEffectDisplay();
+    await updateSkillSections();
 }
 
-function onSubClassChange() {
+async function onSubClassChange() {
+    if (document.querySelector('.class-skill-level')) {
+        characterSkillLevels = getCurrentSkillLevels();
+    }
     updateClassInfo();
     updateEquipmentOptions();
-    updateSkillSections();
+    await updateSkillSections();
     updatePreview();
 }
+
 
 // レベルと次のレベルまでの必要経験点を算出する
 function recalculateLevelAndExp() {
@@ -1122,14 +1129,30 @@ function validateSkillLevel(input) {
     input.value = value;
 }
         
-function updateSkillSections() {
+async function updateSkillSections() {
+    const mainSelect = document.getElementById('mainClass');
     const subSelect = document.getElementById('subClass');
     const subSection = document.getElementById('skillSubSection');
-    if (!subSelect || !subSection) return;
-
-    // サブクラス未選択時は「クラススキル（サブ）」を非表示
-    subSection.style.display = subSelect.value === '－' ? 'none' : '';
+    if (!mainSelect || !subSelect || !subSection) return;
+    const currentVersion = ++skillRenderVersion;
+    const currentMain = mainSelect.value;
+    const currentSub = subSelect.value;
+    subSection.style.display = currentSub === '－' ? 'none' : '';
+    const mainSkills = await loadClassSkills(currentMain);
+    if (currentVersion !== skillRenderVersion) return;
+    if (currentSub !== '－') {
+        await loadClassSkills(currentSub);
+        if (currentVersion !== skillRenderVersion) return;
+    }
+    renderClassSkills('mainClassSkills', currentMain, 'main', mainSkills);
+    if (currentSub !== '－') {
+        renderClassSkills('subClassSkills', currentSub, 'sub', mainSkills);
+    } else {
+        const subContainer = document.getElementById('subClassSkills');
+        if (subContainer) subContainer.innerHTML = '';
+    }
 }
+
 
 function updatePreview() {
     const preview = document.getElementById('previewArea');
@@ -1144,6 +1167,9 @@ function copyForCcfolia() {
 }
 
 function saveCharacterFile() {
+    if (document.querySelector('.class-skill-level')) {
+        characterSkillLevels = getCurrentSkillLevels();
+    }
     const scenarios = [];
     document.querySelectorAll('.scenario-box').forEach(box => {
         scenarios.push({
@@ -1163,6 +1189,7 @@ function saveCharacterFile() {
         tp: document.getElementById('tp').value,
         fp: document.getElementById('fp').value,
         charBackground: document.getElementById('charBackground').value,
+        skillLevels: characterSkillLevels,
         scenarios: scenarios
     };
 
@@ -1176,18 +1203,20 @@ function saveCharacterFile() {
     URL.revokeObjectURL(url);
 }
 
-function loadCharacterFile(event) {
+async function loadCharacterFile(event) {
     const file = event.target.files[0];
     if (!file) return;
 
     const reader = new FileReader();
-    reader.onload = function(e) {
+    reader.onload = async function(e) {
         try {
             const data = JSON.parse(e.target.result);
             document.getElementById('charName').value = data.charName || '';
             const loadedMain = data.mainClass || null;
             const loadedSub = data.subClass || '－';
+            characterSkillLevels = data.skillLevels || {};
             initClassSelectors(loadedMain, loadedSub);
+            await updateSkillSections();
             document.getElementById('hp').value = data.hp || '1';
             document.getElementById('tp').value = data.tp || '1';
             document.getElementById('fp').value = data.fp || '1';
